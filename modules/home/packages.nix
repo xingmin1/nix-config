@@ -114,6 +114,10 @@ in {
       nodejs
       pnpm_10
       bun
+      ghostty
+      remmina
+      folio
+      rtk
 
       # Python 工具
       uv # Python 项目与 CLI 工具管理器
@@ -208,6 +212,7 @@ in {
       just-lsp
       mineru
       slack-cli-official
+      billion-context
     ])
     ++ lib.optional (builtins.hasAttr "omp-release" selfPackages) selfPackages.omp-release
     ++ lib.optional (builtins.hasAttr "open-grok" selfPackages) selfPackages.open-grok

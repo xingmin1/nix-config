@@ -35,6 +35,7 @@
 ## 安全与配置提示（可选）
 - 请勿提交私钥、令牌等敏感信息；主机私有数据放本地覆盖或私密仓库
 - 变更镜像源/证书时标注来源与有效期，避免后续维护困难
+- 不要使用 `nix profile` 命令式安装包。需要长期使用的软件应加入本仓库的 NixOS 或 Home Manager 声明。
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence

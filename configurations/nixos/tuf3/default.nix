@@ -1,4 +1,5 @@
 {
+  config,
   flake,
   lib,
   modulesPath,
@@ -6,6 +7,7 @@
   ...
 }: let
   system = pkgs.stdenv.hostPlatform.system;
+  fcitx5Command = lib.getExe config.i18n.inputMethod.package;
   tailscaleRelease = pkgs.stdenvNoCC.mkDerivation {
     pname = "tailscale";
     version = "1.104.7";
@@ -528,10 +530,280 @@ in {
     # DMS is started by Niri's generated spawn-at-startup entry, so enabling
     # it here does not add a shell service to the existing Plasma session.
     programs.niri.settings.layout.border.enable = true;
+    # Niri's XWayland integration is required by Snipaste's stable Linux
+    # build. Use an absolute store path so the compositor can start the
+    # satellite even when the session PATH was inherited before activation.
+    programs.niri.settings."xwayland-satellite".path = lib.getExe pkgs.xwayland-satellite;
+    # The Bluetooth Magic Trackpad exposes both a touchpad and a mouse
+    # interface through the kernel's magicmouse driver. Keep natural scrolling
+    # enabled for both interfaces, and swap Caps Lock with Escape in Niri.
+    programs.niri.settings.input = {
+      keyboard.xkb.options = "caps:swapescape";
+      mouse.natural-scroll = true;
+      touchpad.natural-scroll = true;
+    };
+    # Niri does not run the XDG input-method autostart entry, which is hidden
+    # to prevent KWin from starting a second Fcitx5 instance. Start the same
+    # addon-enabled package explicitly for each Niri session.
+    programs.niri.settings.spawn-at-startup = [
+      {argv = [fcitx5Command];}
+      # Snipaste command-line actions require its tray process to be running.
+      {argv = ["env" "QT_QPA_PLATFORM=xcb" (lib.getExe pkgs.snipaste)];}
+    ];
+    # Keep the Vicinae and Snipaste bindings, then fill in the standard Niri
+    # navigation, workspace, monitor, window, media, and screenshot actions.
+    # DMS owns only its generated Mod+Space binding in the included fragment.
+    programs.niri.settings.binds = with config.lib.niri.actions; let
+      dms = spawn "dms" "ipc" "call";
+    in {
+      "Alt+Space".action = spawn (lib.getExe pkgs.vicinae) "open";
+      "Mod+V".action = spawn (lib.getExe pkgs.vicinae) "deeplink" "vicinae://launch/clipboard/history";
+      # Snipaste 2.11.3 currently crashes on its native Wayland backend.
+      # Run it through Niri's XWayland satellite until that upstream issue is fixed.
+      "Ctrl+grave".action = spawn "env" "QT_QPA_PLATFORM=xcb" (lib.getExe pkgs.snipaste) "snip";
+
+      # Niri's built-in overlay remains available, while DMS presents the
+      # searchable keybind manager as a floating window on its own shortcut.
+      "Mod+Shift+Slash" = {
+        action = dms "keybinds" "toggle" "niri";
+        hotkey-overlay.title = "打开快捷键管理器";
+      };
+      "Mod+Shift+Backslash" = {
+        action = show-hotkey-overlay;
+        hotkey-overlay.title = "显示 Niri 快捷键浮层";
+      };
+
+      "Mod+T" = {
+        action = spawn (lib.getExe pkgs.ghostty);
+        hotkey-overlay.title = "打开终端";
+      };
+      "Mod+D" = {
+        action = dms "spotlight" "toggle";
+        hotkey-overlay.title = "打开应用启动器";
+      };
+      "Super+Alt+L" = {
+        action = dms "lock" "lock";
+        hotkey-overlay.title = "锁定屏幕";
+      };
+      "Mod+N" = {
+        action = dms "notifications" "toggle";
+        hotkey-overlay.title = "打开通知中心";
+      };
+      "Mod+Comma" = {
+        action = dms "settings" "toggle";
+        hotkey-overlay.title = "打开设置";
+      };
+      "Mod+P" = {
+        action = dms "notepad" "toggle";
+        hotkey-overlay.title = "打开记事本";
+      };
+      "Mod+X" = {
+        action = dms "powermenu" "toggle";
+        hotkey-overlay.title = "打开电源菜单";
+      };
+
+      "Mod+O" = {
+        action = toggle-overview;
+        repeat = false;
+        hotkey-overlay.title = "显示工作区总览";
+      };
+      "Mod+Q" = {
+        action = close-window;
+        repeat = false;
+        hotkey-overlay.title = "关闭窗口";
+      };
+
+      "Mod+Left".action = focus-column-left;
+      "Mod+Down".action = focus-window-down;
+      "Mod+Up".action = focus-window-up;
+      "Mod+Right".action = focus-column-right;
+      "Mod+H".action = focus-column-left;
+      "Mod+J".action = focus-window-down;
+      "Mod+K".action = focus-window-up;
+      "Mod+L".action = focus-column-right;
+      "Mod+Ctrl+Left".action = move-column-left;
+      "Mod+Ctrl+Down".action = move-window-down;
+      "Mod+Ctrl+Up".action = move-window-up;
+      "Mod+Ctrl+Right".action = move-column-right;
+      "Mod+Ctrl+H".action = move-column-left;
+      "Mod+Ctrl+J".action = move-window-down;
+      "Mod+Ctrl+K".action = move-window-up;
+      "Mod+Ctrl+L".action = move-column-right;
+
+      "Mod+Home".action = focus-column-first;
+      "Mod+End".action = focus-column-last;
+      "Mod+Ctrl+Home".action = move-column-to-first;
+      "Mod+Ctrl+End".action = move-column-to-last;
+      "Mod+Shift+Left".action = focus-monitor-left;
+      "Mod+Shift+Down".action = focus-monitor-down;
+      "Mod+Shift+Up".action = focus-monitor-up;
+      "Mod+Shift+Right".action = focus-monitor-right;
+      "Mod+Shift+H".action = focus-monitor-left;
+      "Mod+Shift+J".action = focus-monitor-down;
+      "Mod+Shift+K".action = focus-monitor-up;
+      "Mod+Shift+L".action = focus-monitor-right;
+      "Mod+Shift+Ctrl+Left".action = move-column-to-monitor-left;
+      "Mod+Shift+Ctrl+Down".action = move-column-to-monitor-down;
+      "Mod+Shift+Ctrl+Up".action = move-column-to-monitor-up;
+      "Mod+Shift+Ctrl+Right".action = move-column-to-monitor-right;
+      "Mod+Shift+Ctrl+H".action = move-column-to-monitor-left;
+      "Mod+Shift+Ctrl+J".action = move-column-to-monitor-down;
+      "Mod+Shift+Ctrl+K".action = move-column-to-monitor-up;
+      "Mod+Shift+Ctrl+L".action = move-column-to-monitor-right;
+
+      "Mod+Page_Down".action = focus-workspace-down;
+      "Mod+Page_Up".action = focus-workspace-up;
+      "Mod+U".action = focus-workspace-down;
+      "Mod+I".action = focus-workspace-up;
+      "Mod+Ctrl+Page_Down".action = move-column-to-workspace-down;
+      "Mod+Ctrl+Page_Up".action = move-column-to-workspace-up;
+      "Mod+Ctrl+U".action = move-column-to-workspace-down;
+      "Mod+Ctrl+I".action = move-column-to-workspace-up;
+      "Mod+Shift+Page_Down".action = move-workspace-down;
+      "Mod+Shift+Page_Up".action = move-workspace-up;
+      "Mod+Shift+U".action = move-workspace-down;
+      "Mod+Shift+I".action = move-workspace-up;
+      "Mod+Tab".action = focus-workspace-previous;
+
+      "Mod+1".action = focus-workspace 1;
+      "Mod+2".action = focus-workspace 2;
+      "Mod+3".action = focus-workspace 3;
+      "Mod+4".action = focus-workspace 4;
+      "Mod+5".action = focus-workspace 5;
+      "Mod+6".action = focus-workspace 6;
+      "Mod+7".action = focus-workspace 7;
+      "Mod+8".action = focus-workspace 8;
+      "Mod+9".action = focus-workspace 9;
+      "Mod+Ctrl+1".action.move-column-to-workspace = 1;
+      "Mod+Ctrl+2".action.move-column-to-workspace = 2;
+      "Mod+Ctrl+3".action.move-column-to-workspace = 3;
+      "Mod+Ctrl+4".action.move-column-to-workspace = 4;
+      "Mod+Ctrl+5".action.move-column-to-workspace = 5;
+      "Mod+Ctrl+6".action.move-column-to-workspace = 6;
+      "Mod+Ctrl+7".action.move-column-to-workspace = 7;
+      "Mod+Ctrl+8".action.move-column-to-workspace = 8;
+      "Mod+Ctrl+9".action.move-column-to-workspace = 9;
+
+      "Mod+BracketLeft".action = consume-or-expel-window-left;
+      "Mod+BracketRight".action = consume-or-expel-window-right;
+      "Mod+Shift+Comma".action = consume-window-into-column;
+      "Mod+Period".action = expel-window-from-column;
+      "Mod+W".action = toggle-column-tabbed-display;
+      "Mod+R".action = switch-preset-column-width;
+      "Mod+Shift+R".action = switch-preset-column-width-back;
+      "Mod+Ctrl+Shift+R".action = switch-preset-window-height;
+      "Mod+Ctrl+R".action = reset-window-height;
+      "Mod+F".action = maximize-column;
+      "Mod+Shift+F".action = fullscreen-window;
+      "Mod+M".action = maximize-window-to-edges;
+      "Mod+Ctrl+F".action = expand-column-to-available-width;
+      "Mod+C".action = center-column;
+      "Mod+Ctrl+C".action = center-visible-columns;
+      "Mod+Minus".action = set-column-width "-10%";
+      "Mod+Equal".action = set-column-width "+10%";
+      "Mod+Shift+Minus".action = set-window-height "-10%";
+      "Mod+Shift+Equal".action = set-window-height "+10%";
+      # Mod+V is reserved for Vicinae clipboard history.
+      "Mod+Shift+T".action = toggle-window-floating;
+      "Mod+Shift+V".action = switch-focus-between-floating-and-tiling;
+
+      "Mod+WheelScrollDown" = {
+        action = focus-workspace-down;
+        cooldown-ms = 150;
+      };
+      "Mod+WheelScrollUp" = {
+        action = focus-workspace-up;
+        cooldown-ms = 150;
+      };
+      "Mod+Ctrl+WheelScrollDown" = {
+        action = move-column-to-workspace-down;
+        cooldown-ms = 150;
+      };
+      "Mod+Ctrl+WheelScrollUp" = {
+        action = move-column-to-workspace-up;
+        cooldown-ms = 150;
+      };
+      "Mod+WheelScrollRight".action = focus-column-right;
+      "Mod+WheelScrollLeft".action = focus-column-left;
+      "Mod+Ctrl+WheelScrollRight".action = move-column-right;
+      "Mod+Ctrl+WheelScrollLeft".action = move-column-left;
+
+      "XF86AudioRaiseVolume" = {
+        action = dms "audio" "increment" "3";
+        allow-when-locked = true;
+      };
+      "XF86AudioLowerVolume" = {
+        action = dms "audio" "decrement" "3";
+        allow-when-locked = true;
+      };
+      "XF86AudioMute" = {
+        action = dms "audio" "mute";
+        allow-when-locked = true;
+      };
+      "XF86AudioMicMute" = {
+        action = dms "audio" "micmute";
+        allow-when-locked = true;
+      };
+      "XF86MonBrightnessUp" = {
+        action = dms "brightness" "increment" "5" "";
+        allow-when-locked = true;
+      };
+      "XF86MonBrightnessDown" = {
+        action = dms "brightness" "decrement" "5" "";
+        allow-when-locked = true;
+      };
+      "XF86AudioPlay" = {
+        action = spawn "playerctl" "play-pause";
+        allow-when-locked = true;
+      };
+      "XF86AudioStop" = {
+        action = spawn "playerctl" "stop";
+        allow-when-locked = true;
+      };
+      "XF86AudioPrev" = {
+        action = spawn "playerctl" "previous";
+        allow-when-locked = true;
+      };
+      "XF86AudioNext" = {
+        action = spawn "playerctl" "next";
+        allow-when-locked = true;
+      };
+
+      Print.action.screenshot = {};
+      "Ctrl+Print".action.screenshot-screen = {};
+      "Alt+Print".action.screenshot-window = {};
+      "Mod+Escape" = {
+        action = toggle-keyboard-shortcuts-inhibit;
+        allow-inhibiting = false;
+      };
+      "Mod+Shift+P".action = power-off-monitors;
+      "Mod+Shift+E".action = quit;
+      "Ctrl+Alt+Delete".action = quit;
+    };
     programs.dank-material-shell = {
       enable = true;
       niri.enableSpawn = true;
+      # DMS writes its input settings to dms/input.kdl. Include that file in
+      # Niri so the Mouse & Touchpad settings panel is actually effective.
+      niri.includes.filesToInclude = [
+        "alttab"
+        "binds"
+        "colors"
+        "cursor"
+        "input"
+        "layout"
+        "outputs"
+        "windowrules"
+        "wpblur"
+      ];
     };
+    # Keep the DMS keybind manager in its floating-window mode without taking
+    # ownership of the rest of the user's mutable DMS settings file.
+    home.activation.ensureDmsKeybindsFloating = lib.hm.dag.entryAfter ["writeBoundary"] ''
+      if command -v dms >/dev/null 2>&1; then
+        dms ipc call settings set keybindsFloatingWindow true >/dev/null 2>&1 || true
+      fi
+    '';
 
     programs.vicinae = {
       enable = true;
@@ -589,6 +861,57 @@ in {
       categories = ["Utility" "Accessibility"];
       settings.StartupWMClass = "vicinae";
     };
+    # Replace the old user-created KGlobalAccel entries that pointed into the
+    # removed nix profile. The same shortcuts remain available in Plasma.
+    xdg.dataFile."kglobalaccel/vicinae.desktop" = {
+      force = true;
+      text = ''
+        [Desktop Entry]
+        Type=Application
+        Name=Vicinae
+        Comment=应用启动器
+        Exec=${lib.getExe pkgs.vicinae} open
+        Icon=vicinae
+        Terminal=false
+        X-KDE-Shortcuts=Alt+Space
+      '';
+    };
+    xdg.dataFile."kglobalaccel/vicinae-clipboard-history.desktop" = {
+      force = true;
+      text = ''
+        [Desktop Entry]
+        Type=Application
+        Name=Vicinae 剪贴板历史
+        Exec=${lib.getExe pkgs.vicinae} deeplink vicinae://launch/clipboard/history
+        Icon=vicinae
+        Terminal=false
+        StartupNotify=false
+        X-KDE-Shortcuts=Meta+V
+      '';
+    };
+    # Plasma's clipboard manager ships a default Meta+V binding of its own.
+    # Disable only that action so KGlobalAccel can dispatch Meta+V to Vicinae.
+    home.activation.disablePlasmaClipboardShortcut = lib.hm.dag.entryAfter ["writeBoundary"] ''
+      run ${pkgs.kdePackages.kconfig}/bin/kwriteconfig6 \
+        --file ${lib.escapeShellArg "${config.xdg.configHome}/kglobalshortcutsrc"} \
+        --group plasmashell \
+        --key show-on-mouse-pos \
+        --notify \
+        'none,none,在鼠标位置显示剪贴板项目'
+    '';
+    # Plasma stores a per-device value for the Bluetooth Magic Trackpad. Keep
+    # that override aligned with the natural-scroll setting used by Niri.
+    home.activation.setMagicTrackpadNaturalScroll = lib.hm.dag.entryAfter ["writeBoundary"] ''
+      run ${pkgs.kdePackages.kconfig}/bin/kwriteconfig6 \
+        --file ${lib.escapeShellArg "${config.xdg.configHome}/kcminputrc"} \
+        --group Libinput \
+        --group 76 \
+        --group 613 \
+        --group 'Apple Inc. Magic Trackpad' \
+        --key NaturalScroll \
+        --notify \
+        true
+    '';
     xdg.desktopEntries.aionui = {
       name = "AionUi";
       genericName = "AI Agent Desktop";
@@ -641,6 +964,7 @@ in {
       wechat
       qq
       snipaste
+      xwayland-satellite
       (callPackage ./wps-office.nix {})
       feishu
       (symlinkJoin {
